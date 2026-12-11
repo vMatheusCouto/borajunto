@@ -9,6 +9,10 @@ from .models import Perfil
 
 TAMANHO_FOTO = 256
 LIMITE_FOTO = 5 * 1024 * 1024
+# Arquivo pequeno pode virar uma imagem enorme na memória ao ser convertido,
+# então limitamos também as dimensões.
+LADO_MAXIMO_FOTO = 6000
+FORMATOS_FOTO = {'JPEG', 'PNG', 'WEBP'}
 
 
 class EntrarForm(AuthenticationForm):
@@ -69,15 +73,33 @@ class EditarPerfilForm(forms.ModelForm):
 
     def clean_foto(self):
         foto = self.cleaned_data.get('foto')
-        if foto and foto.size > LIMITE_FOTO:
+        if not foto:
+            return foto
+        if foto.size > LIMITE_FOTO:
             raise forms.ValidationError('A foto pode ter no máximo 5 MB.')
+        foto.seek(0)
+        try:
+            imagem = Image.open(foto)
+        except Exception:
+            raise forms.ValidationError('Não foi possível ler essa imagem. Tente outra foto.')
+        if imagem.format not in FORMATOS_FOTO:
+            raise forms.ValidationError('Envie a foto em JPG, PNG ou WebP.')
+        if max(imagem.size) > LADO_MAXIMO_FOTO:
+            raise forms.ValidationError(
+                f'A foto pode ter no máximo {LADO_MAXIMO_FOTO} pixels de largura ou altura.'
+            )
+        foto.seek(0)
+        try:
+            self.foto_processada = processar_foto(foto)
+        except Exception:
+            raise forms.ValidationError('Não foi possível ler essa imagem. Tente outra foto.')
         return foto
 
     def save(self, commit=True):
         perfil = super().save(commit=False)
         foto = self.cleaned_data.get('foto')
         if foto:
-            perfil.foto = processar_foto(foto)
+            perfil.foto = self.foto_processada
             perfil.foto_atualizada_em = timezone.now()
         elif self.cleaned_data.get('remover_foto'):
             perfil.foto = None

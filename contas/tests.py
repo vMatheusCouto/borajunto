@@ -109,6 +109,23 @@ class EditarPerfilTests(TestCase):
             resposta = self.salvar(foto=self.imagem('JPEG', modo='RGB'))
         self.assertContains(resposta, 'A foto pode ter no máximo 5 MB.')
 
+    def test_recusa_imagem_corrompida_sem_erro_500(self):
+        inteira = self.imagem('JPEG', modo='RGB').read()
+        cortada = SimpleUploadedFile('foto.jpeg', inteira[:len(inteira) // 2], 'image/jpeg')
+        resposta = self.salvar(foto=cortada)
+        self.assertContains(resposta, 'Não foi possível ler essa imagem.')
+        self.ana.perfil.refresh_from_db()
+        self.assertIsNone(self.ana.perfil.foto)
+
+    def test_recusa_formato_fora_da_lista(self):
+        resposta = self.salvar(foto=self.imagem('TIFF', modo='RGB'))
+        self.assertContains(resposta, 'Envie a foto em JPG, PNG ou WebP.')
+
+    def test_recusa_foto_com_dimensoes_grandes(self):
+        with mock.patch('contas.forms.LADO_MAXIMO_FOTO', 500):
+            resposta = self.salvar(foto=self.imagem())
+        self.assertContains(resposta, 'no máximo 500 pixels')
+
     def test_avatar_mostra_so_a_foto_enviada(self):
         carona = Carona.objects.create(motorista=self.ana, origem='Natal', destino='Parnamirim',
                                        ponto_encontro='Portão', vagas=2,
