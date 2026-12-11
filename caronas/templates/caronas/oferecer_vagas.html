@@ -23,6 +23,17 @@
   </div>
 
   <div class="formulario">
+    {% if distancia %}
+      <div class="campo resumo">
+        <span class="rotulo">Rota calculada pelo Google Maps</span>
+        <p class="valor">{{ trajeto.origem }} → {{ trajeto.destino }}</p>
+        <p class="numeros">Encontro: {{ trajeto.ponto_encontro }}</p>
+        <p class="numeros"><strong>{{ distancia }}</strong> · cerca de <strong>{{ duracao }}</strong> de carro, passando pelo ponto de encontro</p>
+        {% if mapa %}<div id="mapa-rota" class="mapa" aria-label="Mapa da rota"></div>{% endif %}
+        <a class="alterar" href="{% url 'caronas:oferecer' %}">Alterar os locais</a>
+      </div>
+    {% endif %}
+
     <div class="campo vagas{% if form.vagas.errors %} invalido{% endif %}">
       <h2><label for="{{ form.vagas.id_for_label }}">{{ form.vagas.label }}</label></h2>
       <div class="contador">
@@ -62,4 +73,10 @@
     }
   });
 </script>
+
+{% if mapa %}
+  {{ mapa|json_script:'mapa-config' }}
+  <script src="{% static 'caronas/js/mapa_rota.js' %}"></script>
+  <script src="https://maps.googleapis.com/maps/api/js?key={{ mapa.chave }}&libraries=geometry,marker&language=pt-BR&region=BR&loading=async&callback=mostrarMapaDaRota" async></script>
+{% endif %}
 {% endblock %}
