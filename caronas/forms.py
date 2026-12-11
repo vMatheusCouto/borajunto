@@ -1,6 +1,8 @@
 from datetime import datetime
+from decimal import Decimal
 
 from django import forms
+from django.conf import settings
 from django.utils import timezone
 
 
@@ -43,6 +45,58 @@ class TrajetoForm(forms.Form):
             if data_hora < timezone.now():
                 raise forms.ValidationError('A data e o horário precisam ser no futuro.')
         return dados
+
+
+class OferecerTrajetoForm(TrajetoForm):
+    origem_lat = forms.DecimalField(required=False, widget=forms.HiddenInput)
+    origem_lng = forms.DecimalField(required=False, widget=forms.HiddenInput)
+    destino_lat = forms.DecimalField(required=False, widget=forms.HiddenInput)
+    destino_lng = forms.DecimalField(required=False, widget=forms.HiddenInput)
+    ponto_encontro_lat = forms.DecimalField(required=False, widget=forms.HiddenInput)
+    ponto_encontro_lng = forms.DecimalField(required=False, widget=forms.HiddenInput)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.preparar_campo_de_local('origem')
+        self.preparar_campo_de_local('destino')
+        self.preparar_campo_de_local('ponto_encontro')
+
+    def preparar_campo_de_local(self, nome):
+        campo = self.fields[nome]
+        campo.widget.attrs['autocomplete'] = 'off'
+        campo.widget.attrs['data-local'] = nome
+        campo.widget.attrs['placeholder'] = 'Digite o endereço ou um ponto de referência'
+
+    def clean(self):
+        dados = super().clean()
+
+        if not settings.GOOGLE_MAPS_API_KEY:
+            return dados
+
+        self.verificar_coordenadas('origem')
+        self.verificar_coordenadas('destino')
+        self.verificar_coordenadas('ponto_encontro')
+        return dados
+
+    def verificar_coordenadas(self, nome):
+        endereco = self.cleaned_data.get(nome)
+        if not endereco:
+            return
+
+        if self.coordenadas(nome) is None:
+            self.add_error(nome, 'Marque no mapa onde fica esse local (ícone ao lado).')
+
+    def coordenadas(self, nome):
+        lat = self.cleaned_data.get(nome + '_lat')
+        lng = self.cleaned_data.get(nome + '_lng')
+
+        if lat is None or lng is None:
+            return None
+
+        seis_casas = Decimal('0.000001')
+        lat = lat.quantize(seis_casas)
+        lng = lng.quantize(seis_casas)
+        return (lat, lng)
 
 
 class VagasForm(forms.Form):

@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
@@ -11,27 +12,76 @@ from django.utils import timezone
 from notificacoes.lembretes import lembrar, perto_do_horario
 from notificacoes.models import Notificacao
 
-from .forms import CancelarCaronaForm, EditarCaronaForm, TrajetoForm, VagasForm
+from . import rotas
+from .forms import CancelarCaronaForm, EditarCaronaForm, OferecerTrajetoForm, VagasForm
 from .models import Carona, Reserva
 
 
 @login_required
 def oferecer(request):
     if request.method == 'POST':
-        form = TrajetoForm(request.POST)
+        form = OferecerTrajetoForm(request.POST)
         if form.is_valid():
             dados = form.cleaned_data
-            request.session['nova_carona'] = {
+            nova_carona = {
                 'origem': dados['origem'],
                 'destino': dados['destino'],
                 'ponto_encontro': dados['ponto_encontro'],
                 'data': dados['data'].strftime('%Y-%m-%d'),
                 'horario': dados['horario'].strftime('%H:%M'),
             }
+
+            if settings.GOOGLE_MAPS_API_KEY:
+                try:
+                    adicionar_rota(nova_carona, form)
+                except rotas.ErroRota as erro:
+                    form.add_error(None, str(erro))
+                    return renderizar_trajeto(request, form)
+
+            request.session['nova_carona'] = nova_carona
             return redirect('caronas:oferecer_vagas')
     else:
-        form = TrajetoForm(initial=request.session.get('nova_carona'))
-    return render(request, 'caronas/oferecer_trajeto.html', {'form': form})
+        form = OferecerTrajetoForm(initial=request.session.get('nova_carona'))
+    return renderizar_trajeto(request, form)
+
+
+def adicionar_rota(nova_carona, form):
+    origem = form.coordenadas('origem')
+    destino = form.coordenadas('destino')
+    ponto_encontro = form.coordenadas('ponto_encontro')
+
+    rota = rotas.calcular(origem, destino, ponto_encontro)
+
+    nova_carona['origem_lat'] = str(origem[0])
+    nova_carona['origem_lng'] = str(origem[1])
+    nova_carona['destino_lat'] = str(destino[0])
+    nova_carona['destino_lng'] = str(destino[1])
+    nova_carona['ponto_encontro_lat'] = str(ponto_encontro[0])
+    nova_carona['ponto_encontro_lng'] = str(ponto_encontro[1])
+    nova_carona['distancia_metros'] = rota.distancia_metros
+    nova_carona['duracao_segundos'] = rota.duracao_segundos
+    nova_carona['rota_polyline'] = rota.polyline
+
+
+def renderizar_trajeto(request, form):
+    maps = {
+        'chave': settings.GOOGLE_MAPS_API_KEY,
+        'centro_lat': settings.GOOGLE_MAPS_CENTRO_LAT,
+        'centro_lng': settings.GOOGLE_MAPS_CENTRO_LNG,
+        'raio': settings.GOOGLE_MAPS_RAIO_METROS,
+        'sugerido': {
+            'nome': settings.LOCAL_SUGERIDO_NOME,
+            'detalhe': settings.LOCAL_SUGERIDO_DETALHE,
+            'lat': settings.LOCAL_SUGERIDO_LAT,
+            'lng': settings.LOCAL_SUGERIDO_LNG,
+        },
+    }
+    locais = ['origem', 'destino', 'ponto_encontro']
+    return render(request, 'caronas/oferecer_trajeto.html', {
+        'form': form,
+        'maps': maps,
+        'locais': locais,
+    })
 
 
 @login_required
@@ -56,13 +106,53 @@ def oferecer_vagas(request):
                 data_hora=data_hora,
                 vagas=form.cleaned_data['vagas'],
                 observacoes=form.cleaned_data['observacoes'],
+                origem_lat=trajeto.get('origem_lat'),
+                origem_lng=trajeto.get('origem_lng'),
+                destino_lat=trajeto.get('destino_lat'),
+                destino_lng=trajeto.get('destino_lng'),
+                ponto_encontro_lat=trajeto.get('ponto_encontro_lat'),
+                ponto_encontro_lng=trajeto.get('ponto_encontro_lng'),
+                distancia_metros=trajeto.get('distancia_metros'),
+                duracao_segundos=trajeto.get('duracao_segundos'),
+                rota_polyline=trajeto.get('rota_polyline', ''),
             )
             del request.session['nova_carona']
             messages.success(request, 'Carona publicada. Você recebe uma notificação a cada solicitação.')
             return redirect('caronas:viagens')
     else:
         form = VagasForm()
-    return render(request, 'caronas/oferecer_vagas.html', {'form': form})
+    return render(request, 'caronas/oferecer_vagas.html', {
+        'form': form,
+        'trajeto': trajeto,
+        'distancia': rotas.formatar_distancia(trajeto.get('distancia_metros')),
+        'duracao': rotas.formatar_duracao(trajeto.get('duracao_segundos')),
+        'mapa': montar_mapa(trajeto),
+    })
+
+
+def montar_mapa(trajeto):
+    if not settings.GOOGLE_MAPS_API_KEY:
+        return None
+
+    if not trajeto.get('rota_polyline'):
+        return None
+
+    return {
+        'chave': settings.GOOGLE_MAPS_API_KEY,
+        'polyline': trajeto['rota_polyline'],
+        'origem': {
+            'lat': float(trajeto['origem_lat']),
+            'lng': float(trajeto['origem_lng']),
+        },
+        'destino': {
+            'lat': float(trajeto['destino_lat']),
+            'lng': float(trajeto['destino_lng']),
+        },
+        'ponto_encontro': {
+            'lat': float(trajeto['ponto_encontro_lat']),
+            'lng': float(trajeto['ponto_encontro_lng']),
+        },
+    }
 
 
 @login_required
