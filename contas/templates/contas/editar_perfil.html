@@ -37,6 +37,8 @@
           {{ form.foto }}
           {% if perfil.foto_enviada_url %}
             <label class="remover">{{ form.remover_foto }} Remover foto</label>
+          {% elif perfil.foto_url %}
+            <span class="dica-foto">A foto do SUAP só aparece para você.</span>
           {% endif %}
         </div>
       </div>

@@ -143,6 +143,14 @@ class EditarPerfilTests(TestCase):
             self.assertContains(self.client.get(url), self.ana.perfil.foto_enviada_url)
         self.assertContains(self.client.get(f'/caronas/{carona.pk}/'), 'Saio sempre pontualmente.')
 
+    def test_explica_que_a_foto_do_suap_so_aparece_para_a_pessoa(self):
+        resposta = self.client.get('/perfil/editar/')
+        self.assertContains(resposta, 'A foto do SUAP só aparece para você.')
+
+        self.client.force_login(self.lucas)
+        resposta = self.client.get('/perfil/editar/')
+        self.assertNotContains(resposta, 'A foto do SUAP só aparece para você.')
+
     def test_foto_exige_login(self):
         self.salvar(foto=self.imagem())
         self.client.logout()

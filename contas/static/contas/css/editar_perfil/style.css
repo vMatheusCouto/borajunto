@@ -7,6 +7,7 @@
   .acoes-foto .botao { height: 40px; padding: 0 18px; font-size: 14px; opacity: 1; cursor: pointer; }
   .acoes-foto input[type="file"] { position: absolute; width: 1px; height: 1px; opacity: 0; }
   .foto-campo:focus-within { box-shadow: 0 0 0 3px var(--primaria); }
+  .foto-campo .dica-foto { font-size: 12.5px; line-height: 17px; opacity: 0.6; }
   .foto-campo .remover { display: flex; align-items: center; gap: 8px; font-size: 13px; opacity: 0.7; cursor: pointer; }
   .foto-campo .remover input { width: 16px; height: 16px; margin: 0; accent-color: var(--acento); }
 
