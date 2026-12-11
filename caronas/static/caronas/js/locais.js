@@ -27,6 +27,8 @@ function iniciarLocais() {
     modal.close();
   });
 
+  document.getElementById('minha-localizacao').addEventListener('click', usarMinhaLocalizacao);
+
   botaoConfirmar.addEventListener('click', function () {
     salvarCoordenadas(localDoModal, posicaoEscolhida.lat, posicaoEscolhida.lng);
     preencherTextoSeVazio(localDoModal, posicaoEscolhida);
@@ -130,6 +132,7 @@ function abrirModal(nome) {
     mapaDoModal.setZoom(14);
   }
 
+  document.getElementById('instrucao-modal').textContent = 'Toque no mapa para colocar o pino. Dá para arrastar e ajustar.';
   modal.showModal();
 }
 
@@ -185,6 +188,34 @@ function colocarPino(posicao) {
     const novaPosicao = new google.maps.LatLng(pinoDoModal.position);
     posicaoEscolhida = { lat: novaPosicao.lat(), lng: novaPosicao.lng() };
   });
+}
+
+function usarMinhaLocalizacao() {
+  const instrucao = document.getElementById('instrucao-modal');
+
+  if (!navigator.geolocation) {
+    instrucao.textContent = 'Seu navegador não informa a localização. Toque no mapa para marcar.';
+    return;
+  }
+
+  instrucao.textContent = 'Procurando sua localização...';
+
+  navigator.geolocation.getCurrentPosition(
+    function (resultado) {
+      const posicao = {
+        lat: resultado.coords.latitude,
+        lng: resultado.coords.longitude,
+      };
+      colocarPino(posicao);
+      mapaDoModal.setCenter(posicao);
+      mapaDoModal.setZoom(17);
+      instrucao.textContent = 'Pronto. Se precisar, arraste o pino para ajustar.';
+    },
+    function () {
+      instrucao.textContent = 'Não conseguimos sua localização. Toque no mapa para marcar.';
+    },
+    { enableHighAccuracy: true, timeout: 10000 }
+  );
 }
 
 function tirarPino() {

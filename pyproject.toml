@@ -5,5 +5,7 @@ requires-python = ">=3.14"
 dependencies = [
     "django>=6.1.2",
     "django-pwa>=2.0.1",
+    "haversine>=2.9.0",
+    "requests>=2.34.2",
     "suapy>=1.4.1",
 ]

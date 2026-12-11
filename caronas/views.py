@@ -41,8 +41,31 @@ def oferecer(request):
             request.session['nova_carona'] = nova_carona
             return redirect('caronas:oferecer_vagas')
     else:
-        form = OferecerTrajetoForm(initial=request.session.get('nova_carona'))
+        ultima_carona = buscar_ultima_carona(request.user)
+        if 'repetir' in request.GET and ultima_carona:
+            form = OferecerTrajetoForm(initial=copiar_locais(ultima_carona))
+        else:
+            form = OferecerTrajetoForm(initial=request.session.get('nova_carona'))
     return renderizar_trajeto(request, form)
+
+
+def buscar_ultima_carona(motorista):
+    caronas_do_motorista = Carona.objects.filter(motorista=motorista)
+    return caronas_do_motorista.order_by('-criada_em').first()
+
+
+def copiar_locais(carona):
+    return {
+        'origem': carona.origem,
+        'destino': carona.destino,
+        'ponto_encontro': carona.ponto_encontro,
+        'origem_lat': carona.origem_lat,
+        'origem_lng': carona.origem_lng,
+        'destino_lat': carona.destino_lat,
+        'destino_lng': carona.destino_lng,
+        'ponto_encontro_lat': carona.ponto_encontro_lat,
+        'ponto_encontro_lng': carona.ponto_encontro_lng,
+    }
 
 
 def adicionar_rota(nova_carona, form):
@@ -77,10 +100,17 @@ def renderizar_trajeto(request, form):
         },
     }
     locais = ['origem', 'destino', 'ponto_encontro']
+
+    ultima_carona = None
+    formulario_vazio = not form.is_bound and not form.initial
+    if formulario_vazio:
+        ultima_carona = buscar_ultima_carona(request.user)
+
     return render(request, 'caronas/oferecer_trajeto.html', {
         'form': form,
         'maps': maps,
         'locais': locais,
+        'ultima_carona': ultima_carona,
     })
 
 
@@ -115,19 +145,110 @@ def oferecer_vagas(request):
                 distancia_metros=trajeto.get('distancia_metros'),
                 duracao_segundos=trajeto.get('duracao_segundos'),
                 rota_polyline=trajeto.get('rota_polyline', ''),
+                pontos_no_caminho=trajeto.get('pontos_no_caminho', []),
+                observacao_caminho=form.cleaned_data['observacao_caminho'],
             )
             del request.session['nova_carona']
+            request.session.pop('rascunho_das_vagas', None)
             messages.success(request, 'Carona publicada. Você recebe uma notificação a cada solicitação.')
             return redirect('caronas:viagens')
     else:
-        form = VagasForm()
+        form = VagasForm(initial=request.session.get('rascunho_das_vagas'))
     return render(request, 'caronas/oferecer_vagas.html', {
         'form': form,
         'trajeto': trajeto,
         'distancia': rotas.formatar_distancia(trajeto.get('distancia_metros')),
         'duracao': rotas.formatar_duracao(trajeto.get('duracao_segundos')),
+        'chegada': calcular_chegada(trajeto),
         'mapa': montar_mapa(trajeto),
     })
+
+
+LIMITE_DE_PONTOS_NO_CAMINHO = 5
+
+NOMES_DOS_PONTOS = {
+    'parada': 'Ponto no mapa',
+    'passagem': 'Ponto no mapa',
+}
+
+
+@login_required
+def mudar_caminho(request):
+    trajeto = request.session.get('nova_carona')
+    if request.method != 'POST' or trajeto is None or not trajeto.get('rota_polyline'):
+        return redirect('caronas:oferecer')
+
+    request.session['rascunho_das_vagas'] = {
+        'vagas': request.POST.get('vagas'),
+        'observacoes': request.POST.get('observacoes', ''),
+        'observacao_caminho': request.POST.get('observacao_caminho', ''),
+    }
+
+    pontos = list(trajeto.get('pontos_no_caminho', []))
+
+    if 'remover' in request.POST:
+        indice = int(request.POST['remover'])
+        if 0 <= indice < len(pontos):
+            pontos.pop(indice)
+    else:
+        novo_ponto = ler_novo_ponto(request.POST)
+        if novo_ponto is None:
+            messages.error(request, 'Toque no mapa para escolher o ponto.')
+            return redirect('caronas:oferecer_vagas')
+        if len(pontos) >= LIMITE_DE_PONTOS_NO_CAMINHO:
+            messages.error(request, 'Dá para adicionar no máximo 5 pontos no caminho.')
+            return redirect('caronas:oferecer_vagas')
+        pontos.append(novo_ponto)
+
+    origem = (trajeto['origem_lat'], trajeto['origem_lng'])
+    destino = (trajeto['destino_lat'], trajeto['destino_lng'])
+    ponto_encontro = (trajeto['ponto_encontro_lat'], trajeto['ponto_encontro_lng'])
+
+    try:
+        rota = rotas.calcular(origem, destino, ponto_encontro, pontos)
+    except rotas.ErroRota as erro:
+        messages.error(request, str(erro))
+        return redirect('caronas:oferecer_vagas')
+
+    trajeto['pontos_no_caminho'] = pontos
+    trajeto['distancia_metros'] = rota.distancia_metros
+    trajeto['duracao_segundos'] = rota.duracao_segundos
+    trajeto['rota_polyline'] = rota.polyline
+    request.session['nova_carona'] = trajeto
+    return redirect('caronas:oferecer_vagas')
+
+
+def ler_novo_ponto(dados):
+    tipo = dados.get('acao')
+    if tipo not in NOMES_DOS_PONTOS:
+        return None
+
+    try:
+        latitude = round(float(dados.get('ponto_lat')), 6)
+        longitude = round(float(dados.get('ponto_lng')), 6)
+    except (TypeError, ValueError):
+        return None
+
+    nome = dados.get('ponto_nome', '').strip()[:80]
+    if not nome:
+        nome = NOMES_DOS_PONTOS[tipo]
+
+    return {
+        'tipo': tipo,
+        'nome': nome,
+        'lat': latitude,
+        'lng': longitude,
+    }
+
+
+def calcular_chegada(trajeto):
+    duracao_segundos = trajeto.get('duracao_segundos')
+    if duracao_segundos is None:
+        return ''
+
+    saida = datetime.strptime(trajeto['horario'], '%H:%M')
+    chegada = saida + timedelta(seconds=duracao_segundos)
+    return chegada.strftime('%H:%M')
 
 
 def montar_mapa(trajeto):
@@ -152,6 +273,7 @@ def montar_mapa(trajeto):
             'lat': float(trajeto['ponto_encontro_lat']),
             'lng': float(trajeto['ponto_encontro_lng']),
         },
+        'pontos_no_caminho': trajeto.get('pontos_no_caminho', []),
     }
 
 

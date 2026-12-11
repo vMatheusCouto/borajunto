@@ -1,8 +1,6 @@
-import json
-import urllib.error
-import urllib.request
-
+import requests
 from django.conf import settings
+from haversine import Unit, haversine
 
 URL_DA_ROUTES_API = 'https://routes.googleapis.com/directions/v2:computeRoutes'
 CAMPOS_QUE_QUEREMOS = 'routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline'
@@ -39,33 +37,37 @@ def montar_ponto(coordenadas):
     }
 
 
-def calcular(origem, destino, parada):
+def montar_intermediarios(parada, pontos_no_caminho):
+    intermediarios = [montar_ponto(parada)]
+
+    for ponto in pontos_no_caminho:
+        intermediario = montar_ponto((ponto['lat'], ponto['lng']))
+        if ponto['tipo'] == 'passagem':
+            intermediario['via'] = True
+        intermediarios.append(intermediario)
+
+    return intermediarios
+
+
+def calcular(origem, destino, parada, pontos_no_caminho=()):
     corpo = {
         'origin': montar_ponto(origem),
         'destination': montar_ponto(destino),
-        'intermediates': [montar_ponto(parada)],
+        'intermediates': montar_intermediarios(parada, pontos_no_caminho),
         'travelMode': 'DRIVE',
         'languageCode': 'pt-BR',
         'units': 'METRIC',
     }
 
     cabecalhos = {
-        'Content-Type': 'application/json',
         'X-Goog-Api-Key': settings.GOOGLE_MAPS_API_KEY,
         'X-Goog-FieldMask': CAMPOS_QUE_QUEREMOS,
     }
 
-    requisicao = urllib.request.Request(
-        URL_DA_ROUTES_API,
-        data=json.dumps(corpo).encode(),
-        headers=cabecalhos,
-        method='POST',
-    )
-
     try:
-        resposta = urllib.request.urlopen(requisicao, timeout=10)
-        dados = json.load(resposta)
-    except (urllib.error.URLError, TimeoutError, ValueError):
+        resposta = requests.post(URL_DA_ROUTES_API, json=corpo, headers=cabecalhos, timeout=10)
+        dados = resposta.json()
+    except (requests.RequestException, ValueError):
         raise MapsIndisponivel(
             'Não conseguimos falar com o Google Maps agora. '
             'Seus dados foram mantidos, tente de novo em instantes.'
@@ -86,6 +88,10 @@ def calcular(origem, destino, parada):
     polyline = primeira_rota['polyline']['encodedPolyline']
 
     return Rota(distancia_metros, duracao_segundos, polyline)
+
+
+def distancia_em_metros(ponto_a, ponto_b):
+    return haversine(ponto_a, ponto_b, unit=Unit.METERS)
 
 
 def formatar_distancia(metros):

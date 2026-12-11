@@ -71,6 +71,8 @@ class Carona(models.Model):
     distancia_metros = models.PositiveIntegerField(null=True, blank=True)
     duracao_segundos = models.PositiveIntegerField(null=True, blank=True)
     rota_polyline = models.TextField(blank=True)
+    pontos_no_caminho = models.JSONField(default=list, blank=True)
+    observacao_caminho = models.CharField(max_length=200, blank=True)
 
     objects = CaronaQuerySet.as_manager()
 

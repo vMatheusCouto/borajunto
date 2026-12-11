@@ -5,6 +5,8 @@ from django import forms
 from django.conf import settings
 from django.utils import timezone
 
+from . import rotas
+
 
 class BuscaForm(forms.Form):
     """Filtros da busca de caronas por origem, destino e data (RF13)."""
@@ -70,6 +72,8 @@ class OferecerTrajetoForm(TrajetoForm):
     def clean(self):
         dados = super().clean()
 
+        self.verificar_se_origem_e_destino_sao_diferentes()
+
         if not settings.GOOGLE_MAPS_API_KEY:
             return dados
 
@@ -77,6 +81,24 @@ class OferecerTrajetoForm(TrajetoForm):
         self.verificar_coordenadas('destino')
         self.verificar_coordenadas('ponto_encontro')
         return dados
+
+    def verificar_se_origem_e_destino_sao_diferentes(self):
+        mensagem = 'O destino não pode ser o mesmo lugar da origem.'
+
+        origem = self.cleaned_data.get('origem', '').strip().lower()
+        destino = self.cleaned_data.get('destino', '').strip().lower()
+        if origem and origem == destino:
+            self.add_error('destino', mensagem)
+            return
+
+        ponto_origem = self.coordenadas('origem')
+        ponto_destino = self.coordenadas('destino')
+        if ponto_origem is None or ponto_destino is None:
+            return
+
+        distancia = rotas.distancia_em_metros(ponto_origem, ponto_destino)
+        if distancia < 200:
+            self.add_error('destino', mensagem)
 
     def verificar_coordenadas(self, nome):
         endereco = self.cleaned_data.get(nome)
@@ -103,6 +125,12 @@ class VagasForm(forms.Form):
     vagas = forms.IntegerField(label='Vagas disponíveis', min_value=1, max_value=6, initial=3)
     observacoes = forms.CharField(label='Observações', max_length=500, required=False,
                                   widget=forms.Textarea(attrs={'rows': 3}))
+    observacao_caminho = forms.CharField(
+        label='Algo sobre o caminho?',
+        max_length=200,
+        required=False,
+        widget=forms.TextInput(attrs={'placeholder': 'Ex.: volto pela RN-177 (opcional)'}),
+    )
 
 
 class EditarCaronaForm(TrajetoForm):
